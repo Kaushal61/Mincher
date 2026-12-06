@@ -1,9 +1,11 @@
 package m.l;
 
 import android.app.Activity;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -41,12 +43,22 @@ public class MainActivity extends Activity {
     private PackageManager pm;
     private ScrollView scrollView;
     private LinearLayout listBox;
+    private View ramToggle;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<String, Bitmap> iconCache = new HashMap<>();
     private final Map<String, String> labelCache = new HashMap<>();
 
     private String activeLongKey = null;
     private int touchSlop;
+    private boolean syncRegistered = false;
+
+    private final BroadcastReceiver syncReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            store.load();
+            updateRamToggle();
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -84,6 +96,30 @@ public class MainActivity extends Activity {
         root.addView(scrollView, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        // Top-left floating RAM quick toggle (hidden until Live RAM feature is added)
+        ramToggle = Icons.make(this, Icons.RAM, 44, 18, 0xFF999999);
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(dp(44), dp(44));
+        rp.gravity = Gravity.TOP | Gravity.START;
+        rp.topMargin = dp(4);
+        rp.leftMargin = dp(6);
+        ramToggle.setVisibility(View.GONE);
+        ramToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                clearStickyLongPress();
+                if (!store.ramOn && !CustomizeActivity.isAccessibilityEnabled(MainActivity.this)) {
+                    Intent i = new Intent(MainActivity.this, CustomizeActivity.class);
+                    i.putExtra("page", Store.F_RAM);
+                    startActivity(i);
+                    return;
+                }
+                store.ramOn = !store.ramOn;
+                store.save();
+                updateRamToggle();
+            }
+        });
+        root.addView(ramToggle, rp);
+
         // Top-right floating Pencil icon (no border, no box)
         View pencil = Icons.make(this, Icons.PENCIL, 44, 18, 0xFF333333);
         FrameLayout.LayoutParams pp = new FrameLayout.LayoutParams(dp(44), dp(44));
@@ -108,7 +144,25 @@ public class MainActivity extends Activity {
         store.load();
         pruneUninstalledApps();
         activeLongKey = null;
+        updateRamToggle();
         renderList();
+        if (!syncRegistered) {
+            try {
+                registerReceiver(syncReceiver, new IntentFilter(Store.ACTION_SYNC));
+                syncRegistered = true;
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        if (syncRegistered) {
+            try {
+                unregisterReceiver(syncReceiver);
+            } catch (Throwable ignored) {}
+            syncRegistered = false;
+        }
+        super.onPause();
     }
 
     @Override
@@ -116,7 +170,6 @@ public class MainActivity extends Activity {
         if (activeLongKey != null) {
             clearStickyLongPress();
         }
-        // Stay on launcher home screen
     }
 
     @Override
@@ -124,6 +177,16 @@ public class MainActivity extends Activity {
         super.onTrimMemory(level);
         if (level >= TRIM_MEMORY_UI_HIDDEN) {
             iconCache.clear();
+        }
+    }
+
+    private void updateRamToggle() {
+        if (ramToggle == null) return;
+        if (store.has(Store.F_RAM)) {
+            ramToggle.setVisibility(View.VISIBLE);
+            Icons.setColor(ramToggle, store.ramOn ? 0xFF111111 : 0xFFAAAAAA);
+        } else {
+            ramToggle.setVisibility(View.GONE);
         }
     }
 
@@ -189,7 +252,6 @@ public class MainActivity extends Activity {
             row.setPadding(dp(18), padV, dp(14), padV);
             row.setBackgroundColor(Color.TRANSPARENT);
 
-            // 1. Optional App Logo
             if (useLogo && store.logoApps.contains(key)) {
                 Bitmap bmp = loadIcon(key, iconSizePx);
                 if (bmp != null) {
@@ -202,7 +264,6 @@ public class MainActivity extends Activity {
                 }
             }
 
-            // 2. App Name (Single line, optional horizontal side-scroll)
             String name = resolveDisplayName(key, useRename);
             final TextView tv = new TextView(this);
             tv.setText(name);
@@ -227,7 +288,6 @@ public class MainActivity extends Activity {
                 row.addView(tv, nameLp);
             }
 
-            // 3. Long-Press Action Container (Hidden until sticky long-press)
             final LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setGravity(Gravity.CENTER_VERTICAL);
@@ -300,7 +360,6 @@ public class MainActivity extends Activity {
                     if (locked || moved || hScrolling) return;
                     longTriggered = true;
                     row.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-                    // Close actions on other rows, open on this row
                     clearStickyLongPress();
                     if (holder.hasAnyAction) {
                         activeLongKey = holder.key;
@@ -332,7 +391,6 @@ public class MainActivity extends Activity {
                     if (longTriggered && !locked) {
                         if (!dragging && Math.abs(dyTotal) > touchSlop) {
                             dragging = true;
-                            // Hide action icons immediately when drag starts
                             holder.actions.setVisibility(View.GONE);
                             activeLongKey = null;
                             row.setBackgroundColor(0xFFF0F0F0);
@@ -400,7 +458,6 @@ public class MainActivity extends Activity {
         int idx = listBox.indexOfChild(draggedRow);
         if (idx < 0 || idx >= store.homeApps.size()) return;
 
-        // Auto-scroll when finger nears top/bottom edge
         int[] svLoc = new int[2];
         scrollView.getLocationOnScreen(svLoc);
         int relY = Math.round(rawY) - svLoc[1];
@@ -411,7 +468,6 @@ public class MainActivity extends Activity {
         }
 
         int[] loc = new int[2];
-        // Check swap upward
         if (idx > 0) {
             View prev = listBox.getChildAt(idx - 1);
             prev.getLocationOnScreen(loc);
@@ -421,7 +477,6 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        // Check swap downward
         if (idx < listBox.getChildCount() - 1) {
             View next = listBox.getChildAt(idx + 1);
             next.getLocationOnScreen(loc);
@@ -460,7 +515,6 @@ public class MainActivity extends Activity {
                 startActivity(li);
             }
         } catch (Throwable ignored) {
-            // Fallback to default launch intent if activity alias changed
             try {
                 Intent li = pm.getLaunchIntentForPackage(pkg);
                 if (li != null) {
