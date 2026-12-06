@@ -73,7 +73,6 @@ public class CustomizeActivity extends Activity {
         root.setBackgroundColor(Color.WHITE);
         root.setFitsSystemWindows(true);
 
-        // Top navigation bar
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -113,13 +112,16 @@ public class CustomizeActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         setContentView(root);
-        openPage(PAGE_MAIN);
+        String startPage = getIntent() != null ? getIntent().getStringExtra("page") : null;
+        openPage((startPage != null && !startPage.isEmpty()) ? startPage : PAGE_MAIN);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (Store.F_WAKE.equals(currentPage) || Store.F_CALL.equals(currentPage) || Store.F_BACKUP.equals(currentPage)) {
+        store.load();
+        if (Store.F_WAKE.equals(currentPage) || Store.F_CALL.equals(currentPage)
+                || Store.F_RAM.equals(currentPage) || Store.F_BACKUP.equals(currentPage)) {
             openPage(currentPage);
         }
     }
@@ -178,12 +180,13 @@ public class CustomizeActivity extends Activity {
             showWakeGuardPage();
         } else if (Store.F_CALL.equals(page)) {
             showCallGuardPage();
+        } else if (Store.F_RAM.equals(page)) {
+            showRamPage();
         } else if (Store.F_BACKUP.equals(page)) {
             showBackupPage();
         }
     }
 
-    // 1. Empty Customize screen + "+ Features" button
     private void showMainCustomize() {
         topTitle.setText("Customize");
         topRightBtn.setText("+ Features");
@@ -222,7 +225,6 @@ public class CustomizeActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    // 2. "+ Features" Modular Picker (+ / - for every feature)
     private void showFeaturePicker() {
         topTitle.setText("Features");
         ScrollView sv = new ScrollView(this);
@@ -274,7 +276,6 @@ public class CustomizeActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    // 3. Add Apps (ALL 265+ installed + system apps + MIUI separate Phone/Contacts)
     private void showAddAppsPage() {
         topTitle.setText("Add Apps");
 
@@ -367,7 +368,6 @@ public class CustomizeActivity extends Activity {
                         if (store.homeApps.contains(e.key)) {
                             store.removeHomeApp(e.key);
                         } else {
-                            // Latest added goes to TOP (index 0)
                             store.homeApps.add(0, e.key);
                         }
                         store.save();
@@ -446,7 +446,6 @@ public class CustomizeActivity extends Activity {
         Set<String> seenPkgs = new HashSet<>();
         String myPkg = getPackageName();
 
-        // 1. All launcher entry points (keeps MIUI Phone & Contacts separate!)
         try {
             Intent main = new Intent(Intent.ACTION_MAIN);
             main.addCategory(Intent.CATEGORY_LAUNCHER);
@@ -468,7 +467,6 @@ public class CustomizeActivity extends Activity {
             }
         } catch (Throwable ignored) {}
 
-        // 2. All remaining installed + system apps & services (Manage Apps full list)
         try {
             List<ApplicationInfo> ais = pm.getInstalledApplications(0);
             if (ais != null) {
@@ -494,7 +492,6 @@ public class CustomizeActivity extends Activity {
         return out;
     }
 
-    // 4. Rename Home Apps
     private void showRenamePage() {
         topTitle.setText("Rename Apps");
         if (store.homeApps.isEmpty()) {
@@ -515,7 +512,7 @@ public class CustomizeActivity extends Activity {
             row.setOrientation(LinearLayout.VERTICAL);
             row.setPadding(0, dp(12), 0, dp(12));
 
-            final TextView t1 = new TextView(this);
+            TextView t1 = new TextView(this);
             t1.setText(cur);
             t1.setTextSize(16);
             t1.setTextColor(0xFF111111);
@@ -573,7 +570,6 @@ public class CustomizeActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    // 5. Per-App Toggle Pages (Logos, Side-Scroll, Minus, App Info, Uninstall)
     private void showPerAppTogglePage(final String feature) {
         topTitle.setText(Store.featureTitle(feature));
         final Set<String> targetSet = store.setForFeature(feature);
@@ -650,7 +646,6 @@ public class CustomizeActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    // 6. Font Size, Gap & Alignment with Live 2-Sample-App Preview (Auto-Save)
     private void showStylePage() {
         topTitle.setText("Font, Gap & Align");
         ScrollView sv = new ScrollView(this);
@@ -665,7 +660,7 @@ public class CustomizeActivity extends Activity {
         body.addView(fontLbl);
 
         SeekBar fontBar = new SeekBar(this);
-        fontBar.setMax(12); // 12..24 sp
+        fontBar.setMax(12);
         fontBar.setProgress(store.fontSizeSp - 12);
         fontBar.setPadding(0, dp(6), 0, dp(14));
         body.addView(fontBar);
@@ -676,7 +671,7 @@ public class CustomizeActivity extends Activity {
         body.addView(gapLbl);
 
         SeekBar gapBar = new SeekBar(this);
-        gapBar.setMax(26); // 2..28 dp
+        gapBar.setMax(26);
         gapBar.setProgress(store.gapDp - 2);
         gapBar.setPadding(0, dp(6), 0, dp(16));
         body.addView(gapBar);
@@ -786,7 +781,6 @@ public class CustomizeActivity extends Activity {
         int padV = dp(Math.max(4, gapDp));
         row.setPadding(0, padV, 0, padV);
 
-        // Sample monochrome logo box
         int iconPx = dp(Math.max(18, Math.min(34, fontSp + 6)));
         View logo = new View(this);
         GradientDrawable gd = new GradientDrawable();
@@ -814,7 +808,6 @@ public class CustomizeActivity extends Activity {
         return row;
     }
 
-    // 7. Layout Lock
     private void showLockPage() {
         topTitle.setText("Layout Lock");
         LinearLayout body = paddedBody();
@@ -828,7 +821,6 @@ public class CustomizeActivity extends Activity {
         contentBox.addView(body);
     }
 
-    // 8. Accidental Raise-to-Wake Auto-Off Guard
     private void showWakeGuardPage() {
         topTitle.setText("Wake Auto-Off Guard");
         LinearLayout body = paddedBody();
@@ -851,7 +843,7 @@ public class CustomizeActivity extends Activity {
         body.addView(secLbl);
 
         SeekBar sb = new SeekBar(this);
-        sb.setMax(17); // 3..20 sec
+        sb.setMax(17);
         sb.setProgress(store.wakeSec - 3);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -870,7 +862,6 @@ public class CustomizeActivity extends Activity {
         contentBox.addView(body);
     }
 
-    // 9. SIM Call Guard (5s Ear-Proof Touch Blocker)
     private void showCallGuardPage() {
         topTitle.setText("SIM Call Guard (5s)");
         LinearLayout body = paddedBody();
@@ -917,7 +908,7 @@ public class CustomizeActivity extends Activity {
         body.addView(secLbl);
 
         SeekBar sb = new SeekBar(this);
-        sb.setMax(9); // 3..12 sec (default 5s)
+        sb.setMax(9);
         sb.setProgress(store.callSec - 3);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -936,7 +927,154 @@ public class CustomizeActivity extends Activity {
         contentBox.addView(body);
     }
 
-    // 10. Auto-Backup External Folder
+    private void showRamPage() {
+        topTitle.setText("Live RAM Monitor");
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        LinearLayout body = paddedBody();
+
+        addAccessibilityStatusRow(body);
+
+        addSwitchRow(body, "Show Floating Live RAM Box", store.ramOn, new OnToggle() {
+            @Override
+            public void onToggle(boolean on) {
+                store.ramOn = on;
+                store.save();
+            }
+        });
+
+        TextView svcBtn = new TextView(this);
+        svcBtn.setText("Open Running Services Now (1-Tap)");
+        svcBtn.setTextSize(15);
+        svcBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        svcBtn.setTextColor(0xFF111111);
+        svcBtn.setBackgroundColor(0xFFF2F2F2);
+        svcBtn.setGravity(Gravity.CENTER);
+        svcBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sbp.setMargins(0, dp(10), 0, dp(16));
+        svcBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                triggerRunningServices(CustomizeActivity.this);
+            }
+        });
+        body.addView(svcBtn, sbp);
+
+        TextView cropHdr = new TextView(this);
+        cropHdr.setText("Crop Data Lines");
+        cropHdr.setTextSize(13);
+        cropHdr.setTextColor(0xFF777777);
+        cropHdr.setPadding(0, dp(4), 0, dp(4));
+        body.addView(cropHdr);
+
+        addRamBitSwitch(body, "Main RAM (Used / Avail / Total)", Store.RAM_BIT_MAIN);
+        addRamBitSwitch(body, "ZRAM / Swap", Store.RAM_BIT_ZRAM);
+        addRamBitSwitch(body, "Free & Cache / Buffers", Store.RAM_BIT_CACHE);
+        addRamBitSwitch(body, "Active & Kernel / Slab", Store.RAM_BIT_KERNEL);
+        addRamBitSwitch(body, "Kill Limit & Low-Mem Status", Store.RAM_BIT_LIMIT);
+        addRamBitSwitch(body, "Services & Close Buttons in Box", Store.RAM_BIT_SERVICES);
+
+        final TextView fontLbl = new TextView(this);
+        fontLbl.setText("Text Size: " + store.ramFontSp);
+        fontLbl.setTextSize(15);
+        fontLbl.setTextColor(0xFF111111);
+        fontLbl.setPadding(0, dp(14), 0, dp(4));
+        body.addView(fontLbl);
+
+        SeekBar fontBar = new SeekBar(this);
+        fontBar.setMax(7); // 9..16 sp
+        fontBar.setProgress(store.ramFontSp - 9);
+        fontBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean u) {
+                store.ramFontSp = 9 + p;
+                fontLbl.setText("Text Size: " + store.ramFontSp);
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                store.save();
+            }
+        });
+        body.addView(fontBar);
+
+        final TextView widthLbl = new TextView(this);
+        widthLbl.setText("Box Width: " + store.ramWidthDp);
+        widthLbl.setTextSize(15);
+        widthLbl.setTextColor(0xFF111111);
+        widthLbl.setPadding(0, dp(14), 0, dp(4));
+        body.addView(widthLbl);
+
+        SeekBar widthBar = new SeekBar(this);
+        widthBar.setMax(150); // 130..280 dp
+        widthBar.setProgress(store.ramWidthDp - 130);
+        widthBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean u) {
+                store.ramWidthDp = 130 + p;
+                widthLbl.setText("Box Width: " + store.ramWidthDp);
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                store.save();
+            }
+        });
+        body.addView(widthBar);
+
+        final TextView intLbl = new TextView(this);
+        intLbl.setText("Refresh Speed: " + store.ramIntervalSec + " sec");
+        intLbl.setTextSize(15);
+        intLbl.setTextColor(0xFF111111);
+        intLbl.setPadding(0, dp(14), 0, dp(4));
+        body.addView(intLbl);
+
+        SeekBar intBar = new SeekBar(this);
+        intBar.setMax(4); // 1..5 sec
+        intBar.setProgress(store.ramIntervalSec - 1);
+        intBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean u) {
+                store.ramIntervalSec = 1 + p;
+                intLbl.setText("Refresh Speed: " + store.ramIntervalSec + " sec");
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                store.save();
+            }
+        });
+        body.addView(intBar);
+
+        TextView tip = new TextView(this);
+        tip.setText("Tip: Drag box anywhere. Tap box to collapse/expand.");
+        tip.setTextSize(12);
+        tip.setTextColor(0xFF777777);
+        tip.setPadding(0, dp(16), 0, dp(8));
+        body.addView(tip);
+
+        sv.addView(body);
+        contentBox.addView(sv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void addRamBitSwitch(LinearLayout parent, String label, final int bit) {
+        addSwitchRow(parent, label, (store.ramLines & bit) != 0, new OnToggle() {
+            @Override
+            public void onToggle(boolean on) {
+                if (on) {
+                    store.ramLines |= bit;
+                } else {
+                    int next = store.ramLines & ~bit;
+                    store.ramLines = (next == 0) ? Store.RAM_BIT_MAIN : next;
+                }
+                store.save();
+            }
+        });
+    }
+
     private void showBackupPage() {
         topTitle.setText("Auto-Backup Folder");
         LinearLayout body = paddedBody();
@@ -1003,7 +1141,23 @@ public class CustomizeActivity extends Activity {
         body.addView(row);
     }
 
-    private static boolean isAccessibilityEnabled(Context ctx) {
+    public static void triggerRunningServices(Context ctx) {
+        if (isAccessibilityEnabled(ctx)) {
+            try {
+                Intent i = new Intent(Store.ACTION_OPEN_SERVICES);
+                i.setPackage(ctx.getPackageName());
+                ctx.sendBroadcast(i);
+                return;
+            } catch (Throwable ignored) {}
+        }
+        try {
+            Intent dev = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+            dev.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            ctx.startActivity(dev);
+        } catch (Throwable ignored) {}
+    }
+
+    public static boolean isAccessibilityEnabled(Context ctx) {
         try {
             String enabled = Settings.Secure.getString(
                 ctx.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -1036,7 +1190,7 @@ public class CustomizeActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(10), 0, dp(10));
+        row.setPadding(0, dp(8), 0, dp(8));
 
         TextView tv = new TextView(this);
         tv.setText(label);
