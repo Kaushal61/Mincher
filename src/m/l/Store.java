@@ -23,6 +23,7 @@ import java.util.Set;
 
 public final class Store {
     public static final String ACTION_SYNC = "m.l.SYNC";
+    public static final String ACTION_OPEN_SERVICES = "m.l.OPEN_SERVICES";
     private static final String PREFS = "minlauncher_cfg";
 
     public static final String F_APPS = "f_apps";
@@ -36,12 +37,20 @@ public final class Store {
     public static final String F_LOCK = "f_lock";
     public static final String F_WAKE = "f_wake";
     public static final String F_CALL = "f_call";
+    public static final String F_RAM = "f_ram";
     public static final String F_BACKUP = "f_backup";
+
+    public static final int RAM_BIT_MAIN = 1;
+    public static final int RAM_BIT_ZRAM = 2;
+    public static final int RAM_BIT_CACHE = 4;
+    public static final int RAM_BIT_KERNEL = 8;
+    public static final int RAM_BIT_LIMIT = 16;
+    public static final int RAM_BIT_SERVICES = 32;
 
     public static final String[] ALL_FEATURES = {
         F_APPS, F_RENAME, F_LOGO, F_SCROLL,
         F_MINUS, F_INFO, F_UNINST,
-        F_STYLE, F_LOCK, F_WAKE, F_CALL, F_BACKUP
+        F_STYLE, F_LOCK, F_WAKE, F_CALL, F_RAM, F_BACKUP
     };
 
     public static String featureTitle(String f) {
@@ -56,6 +65,7 @@ public final class Store {
         if (F_LOCK.equals(f)) return "Layout Lock";
         if (F_WAKE.equals(f)) return "Wake Auto-Off Guard";
         if (F_CALL.equals(f)) return "SIM Call Guard (5s)";
+        if (F_RAM.equals(f)) return "Live RAM Monitor";
         if (F_BACKUP.equals(f)) return "Auto-Backup Folder";
         return f;
     }
@@ -82,6 +92,15 @@ public final class Store {
     public boolean callOn = false;
     public int callSec = 5;
     public boolean callStartGuard = true;
+
+    public boolean ramOn = false;
+    public int ramLines = 63;
+    public int ramFontSp = 11;
+    public int ramWidthDp = 195;
+    public int ramIntervalSec = 2;
+    public int ramX = 16;
+    public int ramY = 120;
+    public boolean ramCollapsed = false;
 
     public Store(Context c) {
         this.ctx = c.getApplicationContext();
@@ -155,12 +174,26 @@ public final class Store {
         callOn = sp.getBoolean("callOn", false);
         callSec = clamp(sp.getInt("callSec", 5), 3, 12);
         callStartGuard = sp.getBoolean("callStartGuard", true);
+
+        ramOn = sp.getBoolean("ramOn", false);
+        ramLines = clamp(sp.getInt("ramLines", 63), 1, 63);
+        ramFontSp = clamp(sp.getInt("ramFontSp", 11), 9, 16);
+        ramWidthDp = clamp(sp.getInt("ramWidthDp", 195), 130, 280);
+        ramIntervalSec = clamp(sp.getInt("ramIntervalSec", 2), 1, 5);
+        ramX = sp.getInt("ramX", 16);
+        ramY = sp.getInt("ramY", 120);
+        ramCollapsed = sp.getBoolean("ramCollapsed", false);
     }
 
     public void save() {
         writePrefsOnly();
         saveToExternalIfAllowed();
         notifyGuard();
+    }
+
+    public void saveSilent() {
+        writePrefsOnly();
+        saveToExternalIfAllowed();
     }
 
     public boolean restoreFromExternalIfExists() {
@@ -221,6 +254,14 @@ public final class Store {
             .putBoolean("callOn", callOn)
             .putInt("callSec", callSec)
             .putBoolean("callStartGuard", callStartGuard)
+            .putBoolean("ramOn", ramOn)
+            .putInt("ramLines", ramLines)
+            .putInt("ramFontSp", ramFontSp)
+            .putInt("ramWidthDp", ramWidthDp)
+            .putInt("ramIntervalSec", ramIntervalSec)
+            .putInt("ramX", ramX)
+            .putInt("ramY", ramY)
+            .putBoolean("ramCollapsed", ramCollapsed)
             .apply();
     }
 
@@ -249,6 +290,14 @@ public final class Store {
             w.write("callOn=" + (callOn ? "1" : "0") + "\n");
             w.write("callSec=" + callSec + "\n");
             w.write("callStartGuard=" + (callStartGuard ? "1" : "0") + "\n");
+            w.write("ramOn=" + (ramOn ? "1" : "0") + "\n");
+            w.write("ramLines=" + ramLines + "\n");
+            w.write("ramFontSp=" + ramFontSp + "\n");
+            w.write("ramWidthDp=" + ramWidthDp + "\n");
+            w.write("ramIntervalSec=" + ramIntervalSec + "\n");
+            w.write("ramX=" + ramX + "\n");
+            w.write("ramY=" + ramY + "\n");
+            w.write("ramCollapsed=" + (ramCollapsed ? "1" : "0") + "\n");
             w.flush();
             return true;
         } catch (Throwable ignored) {
@@ -303,6 +352,15 @@ public final class Store {
             callOn = "1".equals(kv.get("callOn"));
             callSec = clamp(parseInt(kv.get("callSec"), 5), 3, 12);
             callStartGuard = !"0".equals(kv.get("callStartGuard"));
+
+            ramOn = "1".equals(kv.get("ramOn"));
+            ramLines = clamp(parseInt(kv.get("ramLines"), 63), 1, 63);
+            ramFontSp = clamp(parseInt(kv.get("ramFontSp"), 11), 9, 16);
+            ramWidthDp = clamp(parseInt(kv.get("ramWidthDp"), 195), 130, 280);
+            ramIntervalSec = clamp(parseInt(kv.get("ramIntervalSec"), 2), 1, 5);
+            ramX = parseInt(kv.get("ramX"), 16);
+            ramY = parseInt(kv.get("ramY"), 120);
+            ramCollapsed = "1".equals(kv.get("ramCollapsed"));
             return true;
         } catch (Throwable ignored) {
             return false;
