@@ -2,75 +2,66 @@ name: Build MinLauncher APK
 
 on:
   push:
+    paths:
+      - 'code.zip'
+      - '*.java'
+      - '*.xml'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Build APK
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Unpack code.zip & Arrange Folders
         run: |
-          set -e
-          SDK="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          BT=$(ls -d "$SDK/build-tools/"* | sort -V | tail -n 1)
-          PLATFORM=$(ls -d "$SDK/platforms/android-"* | sort -V | tail -n 1)
-          ANDROID_JAR="$PLATFORM/android.jar"
-
-          rm -rf build
-          mkdir -p build/gen build/classes build/dex
-
           if [ -f code.zip ]; then
-            mkdir -p build/work
-            unzip -o -q code.zip -d build/work
-            SRC_DIR="build/work"
-          else
-            SRC_DIR="."
+            unzip -o code.zip -d extracted
+            cp -f extracted/*.java . 2>/dev/null || true
+            cp -f extracted/*.xml . 2>/dev/null || true
           fi
+          mkdir -p src/m/l res/values res/xml build/compiled build/gen
+          cp -f *.java src/m/l/
+          cp -f styles.xml res/values/
+          cp -f guard_service.xml res/xml/
 
-          "$BT/aapt2" compile --dir "$SRC_DIR/res" -o build/res.zip
-          "$BT/aapt2" link \
-            -I "$ANDROID_JAR" \
-            --manifest "$SRC_DIR/AndroidManifest.xml" \
-            --min-sdk-version 29 \
-            --target-sdk-version 29 \
-            --version-code 2 \
-            --version-name "1.1" \
+      - name: Compile & Sign APK
+        run: |
+          BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          PLAT="$ANDROID_HOME/platforms/android-29/android.jar"
+          [ ! -f "$PLAT" ] && PLAT=$(ls "$ANDROID_HOME/platforms/"*/android.jar | sort -V | tail -n 1)
+
+          "$BT/aapt2" compile --dir res -o build/res.zip
+          "$BT/aapt2" link -o build/unaligned.apk \
+            --manifest AndroidManifest.xml \
+            -I "$PLAT" \
             --java build/gen \
-            -o build/unsigned.apk \
+            --auto-add-overlay \
             build/res.zip
 
-          find "$SRC_DIR/src" build/gen -name "*.java" > build/sources.txt
-          javac -source 8 -target 8 -encoding UTF-8 -bootclasspath "$ANDROID_JAR" -d build/classes @build/sources.txt
+          find src build/gen -name "*.java" > build/sources.txt
+          javac -g:none -source 8 -target 8 -cp "$PLAT" -d build/compiled @build/sources.txt
 
-          find build/classes -name "*.class" -print0 | xargs -0 "$BT/d8" --release --min-api 29 --lib "$ANDROID_JAR" --output build/dex
+          "$BT/d8" --release --min-api 29 --lib "$PLAT" --output build $(find build/compiled -name "*.class")
+          zip -j build/unaligned.apk build/classes.dex
 
-          zip -j -9 build/unsigned.apk build/dex/classes.dex
-          "$BT/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
-
-          keytool -genkeypair -v \
-            -keystore build/release.keystore \
-            -storepass minlauncher123 \
-            -keypass minlauncher123 \
-            -alias minlauncher \
+          "$BT/zipalign" -f -p 4 build/unaligned.apk build/aligned.apk
+          keytool -genkeypair -v -keystore build/min.keystore -alias min \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=MinLauncher,O=Min,C=IN"
-
-          "$BT/apksigner" sign \
-            --ks build/release.keystore \
-            --ks-pass pass:minlauncher123 \
-            --key-pass pass:minlauncher123 \
-            --ks-key-alias minlauncher \
-            --out build/MinLauncher.apk \
-            build/aligned.apk
-
-          "$BT/apksigner" verify build/MinLauncher.apk
-          ls -lh build/MinLauncher.apk
+            -storepass 123456 -keypass 123456 -dname "CN=MinLauncher"
+          "$BT/apksigner" sign --ks build/min.keystore --ks-pass pass:123456 \
+            --out MinLauncher.apk build/aligned.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: MinLauncher-APK
-          path: build/MinLauncher.apk
+          path: MinLauncher.apk
