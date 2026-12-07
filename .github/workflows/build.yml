@@ -37,6 +37,8 @@ jobs:
           fi
 
       - name: Compile & Sign APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           BT=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
           PLAT="$ANDROID_HOME/platforms/android-29/android.jar"
@@ -48,6 +50,8 @@ jobs:
             -I "$PLAT" \
             --java build/gen \
             --auto-add-overlay \
+            --version-code "${{ github.run_number }}" \
+            --version-name "1.${{ github.run_number }}" \
             build/res.zip
 
           find build/work/src build/gen -name "*.java" > build/sources.txt
@@ -57,9 +61,14 @@ jobs:
           zip -j build/unaligned.apk build/classes.dex
 
           "$BT/zipalign" -f -p 4 build/unaligned.apk build/aligned.apk
-          keytool -genkeypair -v -keystore build/min.keystore -alias min \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass 123456 -keypass 123456 -dname "CN=MinLauncher"
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 -d > build/min.keystore
+          else
+            keytool -genkeypair -v -keystore build/min.keystore -alias min \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass 123456 -keypass 123456 -dname "CN=MinLauncher"
+            base64 -w 0 build/min.keystore > build/keystore_b64.txt
+          fi
           "$BT/apksigner" sign --ks build/min.keystore --ks-pass pass:123456 \
             --out MinLauncher.apk build/aligned.apk
 
@@ -68,3 +77,10 @@ jobs:
         with:
           name: MinLauncher-APK
           path: MinLauncher.apk
+          - name: Upload Keystore Once
+        uses: actions/upload-artifact@v4
+        with:
+          name: KEYSTORE_B64_SAVE_THIS
+          path: build/keystore_b64.txt
+          retention-days: 1
+          if-no-files-found: ignore
