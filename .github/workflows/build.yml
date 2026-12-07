@@ -4,8 +4,6 @@ on:
   push:
     paths:
       - 'code.zip'
-      - '*.java'
-      - '*.xml'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -23,15 +21,20 @@ jobs:
 
       - name: Unpack code.zip & Arrange Folders
         run: |
+          rm -rf build/work build/extracted
+          mkdir -p build/work/src/m/l build/work/res/values build/work/res/xml build/compiled build/gen
           if [ -f code.zip ]; then
-            unzip -o code.zip -d extracted
-            cp -f extracted/*.java . 2>/dev/null || true
-            cp -f extracted/*.xml . 2>/dev/null || true
+            unzip -o code.zip -d build/extracted
+            find build/extracted -name "*.java" -exec cp -f {} build/work/src/m/l/ \;
+            find build/extracted -name "AndroidManifest.xml" -exec cp -f {} build/work/ \;
+            find build/extracted -name "styles.xml" -exec cp -f {} build/work/res/values/ \;
+            find build/extracted -name "guard_service.xml" -exec cp -f {} build/work/res/xml/ \;
+          else
+            find . -maxdepth 4 -path ./build -prune -o -name "*.java" -exec cp -f {} build/work/src/m/l/ \;
+            find . -maxdepth 4 -path ./build -prune -o -name "AndroidManifest.xml" -exec cp -f {} build/work/ \;
+            find . -maxdepth 4 -path ./build -prune -o -name "styles.xml" -exec cp -f {} build/work/res/values/ \;
+            find . -maxdepth 4 -path ./build -prune -o -name "guard_service.xml" -exec cp -f {} build/work/res/xml/ \;
           fi
-          mkdir -p src/m/l res/values res/xml build/compiled build/gen
-          cp -f *.java src/m/l/
-          cp -f styles.xml res/values/
-          cp -f guard_service.xml res/xml/
 
       - name: Compile & Sign APK
         run: |
@@ -39,16 +42,16 @@ jobs:
           PLAT="$ANDROID_HOME/platforms/android-29/android.jar"
           [ ! -f "$PLAT" ] && PLAT=$(ls "$ANDROID_HOME/platforms/"*/android.jar | sort -V | tail -n 1)
 
-          "$BT/aapt2" compile --dir res -o build/res.zip
+          "$BT/aapt2" compile --dir build/work/res -o build/res.zip
           "$BT/aapt2" link -o build/unaligned.apk \
-            --manifest AndroidManifest.xml \
+            --manifest build/work/AndroidManifest.xml \
             -I "$PLAT" \
             --java build/gen \
             --auto-add-overlay \
             build/res.zip
 
-          find src build/gen -name "*.java" > build/sources.txt
-          javac -g:none -source 8 -target 8 -cp "$PLAT" -d build/compiled @build/sources.txt
+          find build/work/src build/gen -name "*.java" > build/sources.txt
+          javac -g:none -source 8 -target 8 -encoding UTF-8 -cp "$PLAT" -d build/compiled @build/sources.txt
 
           "$BT/d8" --release --min-api 29 --lib "$PLAT" --output build $(find build/compiled -name "*.class")
           zip -j build/unaligned.apk build/classes.dex
