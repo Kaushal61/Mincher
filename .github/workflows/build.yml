@@ -77,7 +77,7 @@ jobs:
         with:
           name: MinLauncher-APK
           path: MinLauncher.apk
-          - name: Upload Keystore Once
+      - name: Upload Keystore Once
         uses: actions/upload-artifact@v4
         with:
           name: KEYSTORE_B64_SAVE_THIS
